@@ -1,84 +1,70 @@
-# GX10 Experiment
+# GX10 Experiment: Forge
 
-A hands-on experiment building a two-node local AI system from two ASUS GX10 / NVIDIA DGX Spark systems.
+[![Script checks](https://github.com/dietricheubank/GX10Experiment/actions/workflows/checks.yml/badge.svg)](https://github.com/dietricheubank/GX10Experiment/actions/workflows/checks.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The project is now focused less on proving that distributed inference works and more on making the result behave like a **simple appliance**: power on, wait, open the browser, and use it.
+Two ASUS GX10 (NVIDIA DGX Spark) systems running **one** 235-billion-parameter model together, operated like a home appliance: power on, wait, open the browser, pick Fast or Deep.
 
-## Current milestone — October 7, 2026
+**The decision behind it:** use both machines for one capable model instead of two small ones, keep the runtime that is proven to work rather than the newest one, and treat every outage as a question of *which layer* failed before changing anything.
 
-Current capabilities include:
+**Read the write-up:** [Forge case study](https://dietricheubank.github.io/case-studies/forge.html)
+
+## Status at a glance
+
+_Last confirmed working state: October 7, 2026._
+
+| Area | State |
+|---|---|
+| Local use over the home network | Working. This is the primary path. |
+| Distributed model (Qwen3-235B, TP=2 across both nodes) | Working. Starts at boot under systemd. |
+| Fast and Deep routes on one backend | Working through the gateway. |
+| Monitoring (Prometheus, Grafana, NVIDIA DCGM) | Baseline in place. Memory and swap alerts still to add. |
+| Full power-cycle recovery with no manual steps | Not yet acceptance-tested ([008](problem-records/008-zero-touch-power-cycle-acceptance.md)). |
+| Tool calling | Works for short, explicit actions. Long tool arguments can break ([002](problem-records/002-qwen-tool-call-malformed-json.md)). |
+| Tool integrations (GitHub, Atlassian, Microsoft 365) | Planned, approval-gated, not connected. |
+
+## What's in this repository
+
+| Path | What it is |
+|---|---|
+| [`decisions/`](decisions/) | Decisions that shouldn't be reopened without new evidence, with what would change them. |
+| [`problem-records/`](problem-records/) | Every significant failure: symptom, evidence, root cause, fix, lesson. |
+| [`docs/architecture.md`](docs/architecture.md) | Node roles and the request path. |
+| [`docs/recovery-runbook.md`](docs/recovery-runbook.md) | Layer-by-layer recovery, and what not to do first. |
+| [`docs/tool-calling.md`](docs/tool-calling.md) | How tool calling is kept from breaking ordinary chat. |
+| [`versions.lock`](versions.lock) | The exact software versions proven to work together. |
+| [`scripts/forge-smoke.sh`](scripts/forge-smoke.sh) | Read-only health check for the whole stack. |
+| [`tests/`](tests/) | Tests for the smoke script, run in CI with ShellCheck. |
+
+This is a sanitized slice of the private Forge repository. Everything about how the lab is reached from outside the home stays private.
+
+## Hardware and software
 
 - Two ASUS GX10 / NVIDIA DGX Spark systems, each with an NVIDIA GB10 and 128 GB unified memory
-- DGX Spark 7.5.0, NVIDIA driver 580.173.02, CUDA 13.0
-- Docker 29.2.1 with working GPU containers
-- Direct ConnectX-7 RoCE links between the systems at 200 Gb/s
-- Successful two-node NCCL validation with zero errors
-- TensorRT-LLM 1.2.0rc6 multi-node runtime
-- `nvidia/Qwen3-235B-A22B-FP4` cached and verified on both nodes
-- Qwen running with tensor parallelism across both GB10s
-- OpenAI-compatible model API
-- LiteLLM gateway with usage attribution
-- Open WebUI browser interface
-- dual-node NVIDIA DCGM telemetry
-- Prometheus + Grafana monitoring
-- systemd-supervised distributed model startup
-- simple local health/recovery commands
-- lightweight Markdown-based persistent project knowledge
-- validated Fast and Deep routes backed by one distributed model
-
-
-## Reference architecture diagram
+- Direct ConnectX-7 links between the systems at 200 Gb/s; two-node NCCL validation with zero errors
+- DGX Spark 7.5.0, driver 580.173.02, CUDA 13.0, Docker 29.2.1
+- TensorRT-LLM 1.2.0rc6 serving `nvidia/Qwen3-235B-A22B-FP4` with tensor parallelism across both GB10s
+- LiteLLM gateway with usage attribution, Open WebUI in the browser
+- Prometheus, Grafana and dual-node DCGM telemetry
+- systemd supervision for the distributed model
 
 ![Illustrative local AI architecture](https://raw.githubusercontent.com/dietricheubank/dietricheubank.github.io/main/assets/ai-architecture.svg)
 
-*Illustrative architecture graphic based on this case study. It is not a live network export and omits private host configuration.*
-
-## Service path
+*Illustrative architecture graphic. It is not a network export and omits private host configuration.*
 
 ```text
-Browser
-  |
-  +--> Forge Fast
-  |
-  +--> Forge Deep
-          |
-          v
-      Open WebUI
-          |
-          v
-      LiteLLM
-          |
-          v
-    TensorRT-LLM
-          |
-          v
- Qwen3-235B-A22B-FP4
-          |
-          v
-TP=2 across two NVIDIA GB10 systems
+Browser -> Forge Fast / Forge Deep -> Open WebUI -> LiteLLM -> TensorRT-LLM
+        -> Qwen3-235B-A22B-FP4 -> TP=2 across two NVIDIA GB10 systems
 ```
 
-## Fast + Deep without a model zoo
-
-The normal model picker is intentionally kept small.
-
-The two validated user-facing routes are:
+## Fast and Deep without a model zoo
 
 ```text
-Forge Fast  -> same Qwen backend with thinking disabled
-Forge Deep  -> same Qwen backend with thinking enabled
+Forge Fast  -> same Qwen backend, thinking disabled
+Forge Deep  -> same Qwen backend, thinking enabled
 ```
 
-Both routes were tested successfully through the gateway. This provides two clearly different interaction modes without keeping another large model loaded or introducing another inference runtime to maintain.
-
-The next UX improvement is to make both modes feel like one natural assistant personality. A browser test exposed raw model tool-call markup in Deep mode, so tool/reasoning parsing and presentation are being cleaned up before additional agent features are added.
-
-Target experience:
-
-```text
-Forge Fast  — quick, conversational everyday assistant
-Forge Deep  — same personality, more deliberate reasoning
-```
+Two clearly different ways to work, without loading a second large model or maintaining another runtime ([decision 003](decisions/003-qwen3-235b-tp2.md)).
 
 ## Performance baseline
 
@@ -86,151 +72,54 @@ Forge Deep  — same personality, more deliberate reasoning
 Wall-clock time:     46.118 seconds
 Prompt tokens:       45
 Completion tokens:   700
-Total tokens:        745
 Approx. throughput:  15.2 completion tokens/sec end-to-end
 Short-prompt TTFT:   ~0.25 seconds
 ```
 
-### Benchmark reproduction protocol
+This is one historical observation, not a controlled benchmark. To produce a comparable one:
 
-The figures above are a historical observation, not a controlled comparison or a performance guarantee. To establish a comparable baseline:
+1. Record model revision, quantization, runtime version, TP degree, context limit and generation settings.
+2. Use a fixed synthetic prompt set with short and long inputs, and record real token counts.
+3. Measure cold start separately. For warm inference, do one warm-up, then at least five measured requests per scenario.
+4. Test streaming at concurrency one first; label higher concurrency as a separate workload.
+5. Report median and range for time to first token, end-to-end latency and completion tokens per second, including failures and timeouts. Say whether reasoning tokens count as completion tokens.
 
-1. Record the model revision, quantization, runtime version, tensor-parallel degree, context limit, and generation settings.
-2. Use a fixed synthetic prompt set with short and long input lengths. Record actual input and output token counts; do not use private conversations as fixtures.
-3. Measure cold startup separately from warm inference. For warm inference, perform a warm-up request, then at least five measured requests per scenario.
-4. Test streaming at concurrency one first. Repeat at higher concurrency only as a separately labeled workload.
-5. Report median and range for time to first token (TTFT), end-to-end latency, and completion tokens per second. Include failures and timeouts rather than silently discarding them.
+## Lessons that changed how it runs
 
-Define TTFT as elapsed time from request submission to the first generated content token. End-to-end throughput is completion tokens divided by total request duration; decode-only throughput requires separate timing after the first token. These metrics are not interchangeable. State whether reasoning tokens are included in completion counts.
+- **Newest isn't best.** TensorRT-LLM 1.3.0rc13 segfaulted in multi-node mode; 1.2.0rc6 is stable ([006](problem-records/006-tensorrt-llm-1-3-mgmn-segfaults.md), [decision 001](decisions/001-known-good-runtime.md)).
+- **A working model isn't a durable service.** After a reboot the model didn't come back because it had been started from a terminal. It now runs under systemd with preflight checks and restart-on-failure ([010](problem-records/010-model-tied-to-interactive-session.md)).
+- **Ping isn't proof.** Two active NICs on one cluster subnet hung NCCL startup even though every ping and SSH test passed. The fix was interface cleanup, not a rebuild ([015](problem-records/015-duplicate-cluster-interface-nccl-hang.md)).
+- **Keep chat and actions apart.** Long generated text inside a tool argument produces malformed JSON, so ordinary writing stays plain output and tools are for explicit actions ([decision 004](decisions/004-tool-actions-explicit.md)).
+- **Pin what works.** Floating image tags can change a working stack on a routine recreate ([007](problem-records/007-floating-container-tags.md)).
 
-Suggested result columns: scenario, input tokens, output tokens, concurrency, TTFT (s), total latency (s), completion tokens/s, and outcome. Publish only synthetic inputs and sanitized aggregate results; omit hostnames, addresses, credentials, and raw request logs.
+## Running the smoke test
 
-## Runtime lesson learned
+On the head node, set the addresses from a private, untracked env file, then:
 
-An early deployment with a newer TensorRT-LLM release failed in the multi-node leader/worker processes. Rolling back to the known-good 1.2.0rc6 runtime produced a stable distributed Qwen deployment.
-
-The broader lesson: validate each layer independently and do not assume the newest runtime is automatically the best runtime for a specific model/hardware combination.
-
-## Reboot / automation lesson
-
-A later reboot exposed another distinction: **a working distributed model is not automatically a durable service**.
-
-The model cache, GPU networking and supporting containers survived, but the original Qwen process had been launched interactively and was not automatically recreated.
-
-The environment was then converted toward appliance-style operation:
-
-- persistent named TensorRT containers;
-- deterministic runtime configuration stored outside the containers;
-- distributed SSH/MPI preflight before model launch;
-- protected local credentials rather than interactive token entry;
-- systemd supervision for the long-running distributed Qwen service;
-- conservative restart-on-failure behavior;
-- simple status/start/stop/repair commands.
-
-After the transition, the complete stack reported healthy:
-
-```text
-Model service            OK
-Worker node              OK
-Qwen3-235B               OK
-LiteLLM                  OK
-Open WebUI               OK
-Prometheus               OK
-Grafana                  OK
+```bash
+export FORGE_WORKER_HOST=... FORGE_CLUSTER_PEERS="..." \
+       FORGE_MODEL_URL=... FORGE_GATEWAY_URL=... FORGE_WEBUI_URL=...
+bash scripts/forge-smoke.sh
 ```
 
-A full two-node power-cycle acceptance test is intentionally deferred until a natural restart opportunity rather than blocking useful work.
-
-## Observability
-
-```text
-GPU exporter (node 1) --+
-                         |
-GPU exporter (node 2) --+--> Prometheus --> Grafana
-                         |
-LiteLLM metrics ---------+
-```
-
-Monitoring configuration is file-based where practical so dashboards and data sources are reproducible rather than dependent on repeated manual clicking. The goal is one useful operations dashboard rather than a large monitoring project of its own.
-
-## Portable project knowledge and memory direction
-
-The experiment includes a lightweight Memoryfield-inspired Markdown knowledge layer. Initial pages capture architecture, operating principles, model strategy and lessons learned.
-
-A custom gateway memory service was considered but deliberately rejected before deployment because it would add another service and callback path to maintain. The simpler direction is to use the browser layer's built-in user memory for normal Fast/Deep conversations while retaining Markdown as the portable durable project archive.
-
-This keeps the memory design human-readable, model-independent and easy to back up without creating another heavyweight infrastructure stack.
-
-## Networking / split-tunnel lesson
-
-A useful operational lesson from the lab is that local AI availability can be affected by the client network path even when the model stack itself is healthy. Enterprise VPN and zero-trust clients may apply split-tunnel policies that interact poorly with a home-lab address range.
-
-The practical approach is to choose a local address range that is explicitly treated as local/bypassed by the client policy, and to verify container bridge networks before re-addressing the physical LAN. Container runtimes commonly use private address space internally, so avoiding overlap between the physical LAN and Docker networks is part of the migration plan.
-
-This reinforces a broader troubleshooting principle used throughout the project: prove model health, service health, LAN reachability, and remote-access/VPN behavior as separate layers instead of treating every browser failure as an AI-stack failure.
-
-## Cluster-interface recovery lesson
-
-A later network migration produced a useful distributed-inference failure mode.
-
-The management LAN itself was healthy: both systems were reachable, SSH worked, and the dedicated inter-node link responded. The model still failed to become ready because the head node had **two active Ethernet interfaces on the same cluster subnet**. That created ambiguous interface selection for the distributed communication stack.
-
-The successful recovery was much simpler than rebuilding the AI runtime:
-
-1. keep one dedicated cluster interface active on each system;
-2. remove the duplicate same-subnet interface from the critical path;
-3. keep Wi-Fi out of normal cluster operation;
-4. verify inter-node ping and SSH;
-5. pin NCCL, UCX and MPI TCP selection to the known-good ConnectX interface;
-6. restart the existing known-good TensorRT-LLM service.
-
-After that cleanup, the existing two-node Qwen3-235B TP=2 backend returned healthy without replacing the model or rebuilding the whole stack.
-
-The broader lesson is important for small multi-node AI systems: **successful ping is necessary but not sufficient**. Multiple active NICs on the same subnet can still confuse collective-communication libraries even when ordinary IP connectivity appears perfect.
-
-## Operations goal
-
-The desired experience is:
-
-```text
-Power on both systems
-        |
-        v
-wait for services/model
-        |
-        v
-open the browser
-        |
-        v
-choose Fast or Deep
-```
-
-Normal daily operation should require **zero terminal commands**.
+It checks the worker and cluster links, Docker and the expected containers, the systemd model unit, the live parser flags, and the model, gateway and browser layers separately. Monitoring problems are warnings, never failures. Run `bash tests/test-forge-smoke.sh` to test the script itself with stubbed commands.
 
 ## What comes next
 
-1. Finish natural Fast/Deep conversation behavior and tool-call parsing.
-2. Verify shared native user memory across Fast and Deep.
-3. Pin the currently working service image versions where practical.
-4. Keep monitoring intentionally simple and stable.
-5. Keep the simplified single-path cluster networking documented and stable; only add multi-rail networking deliberately.
-6. Move away from infrastructure work and into useful research/status/automation workflows.
-7. Add additional models or services only when they solve a concrete capability gap.
-8. Complete the power-cycle acceptance test during a future natural restart.
+1. Finish natural Fast and Deep behavior and contain tool-call failures ([011](problem-records/011-raw-tool-markup-in-chat.md)).
+2. Pin the remaining floating image tags.
+3. Add memory and swap alerts to the operations dashboard.
+4. Run the full power-cycle acceptance test at the next natural restart.
+5. Move from infrastructure work to useful research and automation workflows.
+
+## How I built this
+
+I designed, built and run the lab, and every result here comes from it. I work with Claude (Anthropic's AI) as a pair. This public version was prepared with it: Claude sanitized the private records, rewrote the smoke test so every address comes from the environment, and wrote the tests that check it.
 
 ## Security
 
-No passwords, SSH private keys, Hugging Face tokens, API keys, gateway keys, database credentials, or other secrets belong in this repository. Any organizational or regulated data should only be used where the environment and workflow have been explicitly approved for that data.
+No passwords, SSH keys, model or API tokens, gateway keys, database credentials, addresses or host names belong here. CI fails if a private IP address appears in the repository. Organizational or regulated data is only used where the environment has been approved for it.
 
----
+## License
 
-This public repository intentionally documents architecture, milestones, lessons learned and benchmark results without exposing private addressing, accounts, credentials or sensitive topology details.
-
-## Project links and context
-
-- **[Personal technology portfolio](https://dietricheubank.github.io/)** — broader context about the technical and leadership interests behind this experiment.
-- **Private implementation:** The operational Forge repository is maintained privately. This public experiment deliberately focuses on replicable architecture, tests, milestones, and lessons rather than live host configuration.
-
-### Reproducing the approach
-
-This repository is a documented case study rather than a turnkey deployment installer. Before adapting the design, verify hardware compatibility, current NVIDIA runtime and model support, inter-node networking, and your security posture. Keep any local hostnames, IP addresses, tokens, and environment-specific configurations out of public commits.
+[MIT](LICENSE). This is a documented case study, not an installer. Check hardware compatibility, current NVIDIA runtime and model support, and your own security posture before adapting it.

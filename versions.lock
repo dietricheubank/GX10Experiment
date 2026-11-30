@@ -1,0 +1,39 @@
+# Forge known-good version lock
+# Last confirmed: 2026-10-07
+#
+# The versions proven to work together on the two-node ASUS GX10 / DGX Spark
+# deployment. Do not upgrade one component on its own without a controlled
+# test and a rollback path. Network settings are deliberately not recorded here.
+
+FORGE_LOCK_FORMAT=1
+FORGE_STATUS=KNOWN_GOOD_PARTIAL_IMAGE_LOCK
+
+DGX_SPARK_SOFTWARE=7.5.0
+NVIDIA_DRIVER=580.173.02
+CUDA=13.0
+NVCC=13.0.88
+DOCKER=29.2.1
+NCCL=2.30.7-1
+OPENMPI=4.1.6
+TENSORRT_LLM=1.2.0rc6
+
+MODEL=nvidia/Qwen3-235B-A22B-FP4
+MODEL_TENSOR_PARALLEL=2
+MODEL_TOOL_PARSER=qwen3
+MODEL_REASONING_PARSER=qwen3
+
+OPEN_WEBUI_VERSION=0.11.1
+OPEN_WEBUI_BUILD=d3e8bf3405e848cfba377814d0aa7ba7290e414d
+OPEN_WEBUI_IMAGE_TAG=ghcr.io/open-webui/open-webui:main
+OPEN_WEBUI_IMAGE_ID=sha256:c1e4beee0a16801816c878f7ac1d6c19cb8a52dc4655f540e8852909c782ffa1
+
+LITELLM_IMAGE_TAG=main-latest
+PROMETHEUS_IMAGE_TAG=latest
+GRAFANA_IMAGE_TAG=latest
+
+# Compatibility history
+# - TensorRT-LLM 1.2.0rc6: known-good for two-node Qwen3-235B TP=2.
+# - TensorRT-LLM 1.3.0rc13: DO NOT USE; multi-node leader/worker segfaults.
+# - Open WebUI, LiteLLM, Grafana and Prometheus still use floating tags in the
+#   live environment (problem record 007). Capture their image digests before
+#   recreating or upgrading those containers.
